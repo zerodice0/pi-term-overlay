@@ -4,6 +4,13 @@ import { spawn, type IPty } from "zigpty";
 
 const Terminal = xterm.Terminal;
 
+/**
+ * Longest time a synchronized update (DECSET 2026) may hold the screen back.
+ * Apps end their frames within milliseconds; this only covers an app that
+ * dies or forgets the closing sequence.
+ */
+const SYNC_TIMEOUT_MS = 150;
+
 // Standard xterm 16-color palette, used to answer OSC 4 palette queries.
 const PALETTE = [
 	"0000/0000/0000", "cdcd/0000/0000", "0000/cdcd/0000", "cdcd/cdcd/0000",
@@ -40,6 +47,9 @@ export class TermSession {
 	private disposed = false;
 	/** Mouse report encoding the app asked for (DECSET 1006 / 1016). */
 	private mouseEncoding: "x10" | "sgr" | "sgr-pixels" = "x10";
+	/** When the app's open synchronized update began (DECSET 2026), if one is open. */
+	private syncSince: number | undefined;
+	private syncTimer: ReturnType<typeof setTimeout> | undefined;
 
 	// Row cache for renderLines(): only rows xterm reports as changed are rebuilt.
 	private lines: string[] = [];
@@ -106,22 +116,34 @@ export class TermSession {
 			return true;
 		});
 
-		// Track the mouse encoding; returning false lets xterm handle the mode too.
-		const trackMouseEncoding = (set: boolean) => (params: (number | number[])[]) => {
+		// Track the mouse encoding and synchronized updates; returning false lets
+		// xterm handle the mode too.
+		const trackModes = (set: boolean) => (params: (number | number[])[]) => {
 			for (const p of params) {
 				if (p === 1006) this.mouseEncoding = set ? "sgr" : "x10";
 				else if (p === 1016) this.mouseEncoding = set ? "sgr-pixels" : "x10";
+				else if (p === 2026) this.syncSince = set ? (this.syncSince ?? Date.now()) : undefined;
 			}
 			return false;
 		};
-		this.term.parser.registerCsiHandler({ prefix: "?", final: "h" }, trackMouseEncoding(true));
-		this.term.parser.registerCsiHandler({ prefix: "?", final: "l" }, trackMouseEncoding(false));
+		this.term.parser.registerCsiHandler({ prefix: "?", final: "h" }, trackModes(true));
+		this.term.parser.registerCsiHandler({ prefix: "?", final: "l" }, trackModes(false));
 
+		// The PTY splits one app frame into several reads. Like a real terminal,
+		// hold the screen while the app has a synchronized update open, so pi
+		// never shows a half-drawn frame.
 		this.pty.onData((data) => {
 			if (this.disposed) return;
 			this.term.write(typeof data === "string" ? data : data.toString("utf8"), () => {
-				this.generation++;
-				for (const l of this.renderListeners) l();
+				const held = this.syncHeldFor();
+				if (held > 0) {
+					this.syncTimer ??= setTimeout(() => {
+						this.syncTimer = undefined;
+						if (!this.disposed) this.emitRender();
+					}, held);
+					return;
+				}
+				this.emitRender();
 			});
 		});
 		this.pty.onExit(({ exitCode }) => {
@@ -167,6 +189,21 @@ export class TermSession {
 			return arrow.repeat(3);
 		}
 		return undefined;
+	}
+
+	/** Milliseconds the open synchronized update may still hold the screen, or 0. */
+	private syncHeldFor(): number {
+		if (this.syncSince === undefined) return 0;
+		return Math.max(0, SYNC_TIMEOUT_MS - (Date.now() - this.syncSince));
+	}
+
+	private emitRender(): void {
+		if (this.syncTimer) {
+			clearTimeout(this.syncTimer);
+			this.syncTimer = undefined;
+		}
+		this.generation++;
+		for (const l of this.renderListeners) l();
 	}
 
 	onRender(fn: () => void): () => void {
@@ -223,6 +260,7 @@ export class TermSession {
 		if (this.disposed) return;
 		this.kill();
 		this.disposed = true;
+		if (this.syncTimer) clearTimeout(this.syncTimer);
 		this.renderListeners.clear();
 		this.exitListeners.clear();
 		try {
@@ -253,6 +291,9 @@ export class TermSession {
 		const cursorRow = isCursorHidden(this.term) ? -1 : buf.cursorY;
 		const cursorX = cursorRow < 0 ? -1 : buf.cursorX;
 		const key = `${this.term.cols}x${rows}:${buf.type}:${buf.viewportY}`;
+		// pi may render for its own reasons while the app is mid-frame; keep the last
+		// complete frame unless the size or buffer changed under it.
+		if (key === this.renderedKey && this.lines.length === rows && this.syncHeldFor() > 0) return this.lines;
 		let all = this.dirtyAll || !this.dirtyTracked || key !== this.renderedKey || this.lines.length !== rows;
 		const cursorMoved = cursorRow !== this.renderedCursorRow || cursorX !== this.renderedCursorX;
 		if (!all && !cursorMoved && this.dirtyEnd < 0) return this.lines;

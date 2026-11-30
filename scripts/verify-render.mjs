@@ -20,6 +20,7 @@ const repo = new URL("..", import.meta.url).pathname;
 let frames = 0;
 let failures = 0;
 let skipped = 0;
+let held = 0;
 const fail = (msg) => {
 	if (failures++ < 5) console.log(`FAIL ${msg}`);
 };
@@ -82,6 +83,12 @@ async function check(session, label) {
 	frames++;
 	current = `check ${label}`;
 	const term = session.term;
+	// The app opened its next synchronized update before this check ran; the
+	// session keeps showing the last complete frame until it ends.
+	if (session.syncHeldFor() > 0) {
+		held++;
+		return;
+	}
 	if (aliased(term)) {
 		skipped++;
 		session.markAllDirty();
@@ -128,6 +135,9 @@ async function check(session, label) {
 			// drawn, it spills into the next column, as it did before the row cache.
 			const squeezed = (k) => k && k.split("|")[1] === "1" && k.codePointAt(0) > 0x1100;
 			if (squeezed(expected[y][x]) || squeezed(expected[y][x - 1])) continue;
+			// A wide glyph whose second cell was overwritten (DCH with autowrap off) leaves a
+			// buffer no terminal can draw; the glyph pushes the next character one column right.
+			if (x > 0 && expected[y][x - 1].split("|")[1] === "2") continue;
 			// An empty cell renders as a space.
 			if (want[0] === "") want[0] = " ";
 			if (got[0] === "") got[0] = " ";
@@ -260,5 +270,5 @@ for (const [file, args, cwd, keys] of apps) {
 }
 rmSync(scratch, { recursive: true, force: true });
 
-console.log(`frames ${frames}, failures ${failures}, skipped (xterm line aliasing) ${skipped}`);
+console.log(`frames ${frames}, failures ${failures}, skipped (xterm line aliasing) ${skipped}, inside a synchronized update ${held}`);
 process.exit(failures ? 1 : 0);
