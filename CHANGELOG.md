@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.1] - 2026-11-30
+
+- Lighter overlay rendering: only rows the app changed are rebuilt, cell styles are cached, and SGR output carries only the attributes that change (about 25% fewer bytes per frame). The overlay returns its previous frame when nothing changed and skips width checks for ASCII rows. While scrolling Hunk, pi's own CPU drops by about a third (28% to 19% on Linux, 48% to 37% on macOS in the same scenario); the overlay's own render time drops by about 97%.
+- `npm run verify:render` checks the row cache against a full render and xterm's buffer.
+
 ## [0.2.0] - 2026-11-27
 
 - New `hunk_open` tool: the agent opens the Hunk overlay itself, optionally with notes on changed lines (a temporary `--agent-context` file for a new Hunk, `hunk session comment apply` for a running one). It returns once the overlay is open instead of waiting for it to close; review notes still come back when the overlay is hidden.

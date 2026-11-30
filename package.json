@@ -1,6 +1,6 @@
 {
   "name": "pi-term-overlay",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Run hunk, lazygit and nvim in persistent pi overlays, with a Hunk review-comment feedback loop to the agent.",
   "type": "module",
   "license": "MIT",
@@ -34,7 +34,8 @@
     ]
   },
   "scripts": {
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "verify:render": "node scripts/verify-render.mjs"
   },
   "dependencies": {
     "@xterm/headless": "^5.5.0",

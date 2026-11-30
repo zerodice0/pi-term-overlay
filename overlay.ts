@@ -20,6 +20,10 @@ export class TermOverlay implements Component, Focusable {
 	focused = false;
 	private unsubscribe: (() => void) | undefined;
 	private held: string[] | undefined;
+	// Output cache: rows are rebuilt only when the session's row string or the frame changes.
+	private frameKey = "";
+	private frame: string[] = [];
+	private rowSources: readonly string[] = [];
 
 	constructor(
 		private readonly tui: TUI,
@@ -39,20 +43,39 @@ export class TermOverlay implements Component, Focusable {
 		const innerH = totalH - 2;
 		this.session.resize(innerW, innerH);
 
-		const border = (s: string) => th.fg(this.focused ? "borderAccent" : "borderMuted", s);
-		const title = ` ${this.title} `;
-		const hint = ` ${DETACH_KEY} 숨기기 (백그라운드 유지) `;
-		const fill = Math.max(0, innerW - visibleWidth(title) - visibleWidth(hint) - 1);
-		const top = border("╭─") + th.fg("accent", th.bold(title)) + border("─".repeat(fill)) + th.fg("dim", hint) + border("╮");
+		const rows = this.session.renderLines();
+		const key = `${width}:${innerW}:${this.focused}`;
+		const rebuildAll = key !== this.frameKey || this.frame.length !== rows.length + 2;
+		if (!rebuildAll && rows === this.rowSources) return this.frame;
 
-		const lines = [truncateToWidth(top, width)];
-		for (const l of this.session.renderLines()) {
-			const w = visibleWidth(l);
-			const body = w > innerW ? truncateToWidth(l, innerW) : l + " ".repeat(innerW - w);
-			lines.push(border("│") + body + border("│"));
+		const border = (s: string) => th.fg(this.focused ? "borderAccent" : "borderMuted", s);
+		const frame = rebuildAll ? new Array<string>(rows.length + 2) : [...this.frame];
+		if (rebuildAll) {
+			const title = ` ${this.title} `;
+			const hint = ` ${DETACH_KEY} 숨기기 (백그라운드 유지) `;
+			const fill = Math.max(0, innerW - visibleWidth(title) - visibleWidth(hint) - 1);
+			const top = border("╭─") + th.fg("accent", th.bold(title)) + border("─".repeat(fill)) + th.fg("dim", hint) + border("╮");
+			frame[0] = truncateToWidth(top, width);
+			frame[rows.length + 1] = border(`╰${"─".repeat(innerW)}╯`);
 		}
-		lines.push(border(`╰${"─".repeat(innerW)}╯`));
-		return lines;
+		const left = border("│");
+		const right = left;
+		for (let y = 0; y < rows.length; y++) {
+			const l = rows[y];
+			if (!rebuildAll && l === this.rowSources[y]) continue;
+			let body = l;
+			// ASCII-only rows are exactly innerW wide; others are measured the way pi measures them.
+			if (!this.session.isExactRow(y)) {
+				const w = visibleWidth(l);
+				if (w > innerW) body = truncateToWidth(l, innerW);
+				else if (w < innerW) body = l + " ".repeat(innerW - w);
+			}
+			frame[y + 1] = left + body + right;
+		}
+		this.frameKey = key;
+		this.frame = frame;
+		this.rowSources = rows;
+		return frame;
 	}
 
 	handleInput(data: string): void {
@@ -102,7 +125,10 @@ export class TermOverlay implements Component, Focusable {
 		wait.then(release, release);
 	}
 
-	invalidate(): void {}
+	invalidate(): void {
+		// Theme changes reach the border colors.
+		this.frameKey = "";
+	}
 
 	dispose(): void {
 		this.unsubscribe?.();
