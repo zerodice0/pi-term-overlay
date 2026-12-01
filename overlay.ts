@@ -1,6 +1,6 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, Focusable, KeyId, TUI, TuiMouseEvent, TuiMouseEventResult } from "@earendil-works/pi-tui";
-import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { isKeyRelease, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { translateInput } from "./input.ts";
 import type { TermSession } from "./term-session.ts";
 
@@ -19,6 +19,7 @@ export type InputGate = (key: string) => Promise<unknown> | undefined;
 export class TermOverlay implements Component, Focusable {
 	focused = false;
 	private unsubscribe: (() => void) | undefined;
+	private removeInputListener: (() => void) | undefined;
 	private held: string[] | undefined;
 	// Output cache: rows are rebuilt only when the session's row string or the frame changes.
 	private frameKey = "";
@@ -34,6 +35,24 @@ export class TermOverlay implements Component, Focusable {
 		private readonly gate?: InputGate,
 	) {
 		this.unsubscribe = session.onRender(() => this.tui.requestRender());
+		this.removeInputListener = tui.addInputListener((data) => this.takeKey(data));
+	}
+
+	/**
+	 * Keys for the app are taken before pi's focus routing: pi renders a full
+	 * frame right after every key it hands to a component, but a key changes
+	 * nothing on screen until the app answers, and that answer requests its own
+	 * frame. On a slow machine the extra frame delayed the answer by a whole
+	 * render. Keys pi itself acts on still go the normal way.
+	 */
+	private takeKey(data: string): { consume: true } | undefined {
+		if (!this.focused || this.session.exited) return undefined;
+		// Dropped by pi without a frame, a terminal reply pi waits for, pi's debug key, and the
+		// detach key (handleInput closes the overlay, which needs pi's frame).
+		if (isKeyRelease(data) || /^\x1b\[6;\d+;\d+t$/.test(data)) return undefined;
+		if (matchesKey(data, "shift+ctrl+d") || matchesKey(data, DETACH_KEY)) return undefined;
+		this.handleInput(data);
+		return { consume: true };
 	}
 
 	render(width: number): string[] {
@@ -133,5 +152,7 @@ export class TermOverlay implements Component, Focusable {
 	dispose(): void {
 		this.unsubscribe?.();
 		this.unsubscribe = undefined;
+		this.removeInputListener?.();
+		this.removeInputListener = undefined;
 	}
 }

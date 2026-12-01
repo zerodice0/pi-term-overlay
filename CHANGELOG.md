@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.4] - 2026-12-01
+
+Fewer pi frames while an overlay is open, for slow machines:
+- Keys typed into the app no longer make pi render a frame of their own. pi renders right after every key it routes to a component, before the app has answered; the overlay now takes app keys through an input listener, and the app's answer requests the one frame that shows it. With j/k in Hunk, pi renders half as many frames (80 to 40 for 40 keys); with a 40 ms frame cost, keys answered on screen before the next key (80 ms apart) rose from about 45% to 92% and pi's CPU fell from about 65% to 52%.
+- Output that paints nothing new (mode switches, cursor parking, a redraw of the same text) no longer requests a frame.
+- The Hunk comment snapshot is polled only after keys were typed into Hunk; an idle open overlay runs no `hunk session comment list`.
+
 ## [0.2.3] - 2026-12-01
 
 - A line above the editor says when the extension's git checkout is newer than the code the session loaded: `updated on disk, /reload to use: pi-term-overlay a→b`. pi reads extensions only at start and on `/reload` (not on `/new` or `/resume`), so a long-running session could keep old code for days. `updates.ts` is shared unchanged with the other pi-* extensions; all of them draw one line together.

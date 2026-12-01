@@ -197,11 +197,19 @@ export class TermSession {
 		return Math.max(0, SYNC_TIMEOUT_MS - (Date.now() - this.syncSince));
 	}
 
+	/**
+	 * Ask the overlay for a frame, but only when the screen changed: pi pays for
+	 * a full composite on every frame, and apps often write output that paints
+	 * nothing new (mode switches, cursor parking, a redraw of the same text).
+	 */
 	private emitRender(): void {
 		if (this.syncTimer) {
 			clearTimeout(this.syncTimer);
 			this.syncTimer = undefined;
 		}
+		if (this.renderListeners.size === 0) return;
+		const before = this.lines;
+		if (before.length > 0 && this.renderLines() === before) return;
 		this.generation++;
 		for (const l of this.renderListeners) l();
 	}
@@ -294,15 +302,20 @@ export class TermSession {
 		// pi may render for its own reasons while the app is mid-frame; keep the last
 		// complete frame unless the size or buffer changed under it.
 		if (key === this.renderedKey && this.lines.length === rows && this.syncHeldFor() > 0) return this.lines;
-		let all = this.dirtyAll || !this.dirtyTracked || key !== this.renderedKey || this.lines.length !== rows;
+		const all = this.dirtyAll || !this.dirtyTracked || key !== this.renderedKey || this.lines.length !== rows;
 		const cursorMoved = cursorRow !== this.renderedCursorRow || cursorX !== this.renderedCursorX;
 		if (!all && !cursorMoved && this.dirtyEnd < 0) return this.lines;
 
+		// Rows are compared with the previous frame, so a redraw that paints the
+		// same text keeps the same array and requests no frame (see emitRender).
+		const prev = key === this.renderedKey && this.lines.length === rows ? this.lines : undefined;
 		const lines = all ? new Array<string>(rows) : [...this.lines];
 		const exact = all ? new Array<boolean>(rows) : [...this.exact];
+		let changed = prev === undefined;
 		const cell = buf.getNullCell();
 		const redraw = (y: number) => {
 			const r = renderLine(this.term, buf.viewportY + y, y === cursorRow ? cursorX : -1, cell);
+			if (!changed && r.text !== prev?.[y]) changed = true;
 			lines[y] = r.text;
 			exact[y] = r.ascii;
 		};
@@ -315,15 +328,17 @@ export class TermSession {
 				if (cursorRow >= 0) redraw(cursorRow);
 			}
 		}
-		this.lines = lines;
-		this.exact = exact;
+		if (changed) {
+			this.lines = lines;
+			this.exact = exact;
+		}
 		this.renderedKey = key;
 		this.renderedCursorRow = cursorRow;
 		this.renderedCursorX = cursorX;
 		this.dirtyAll = false;
 		this.dirtyStart = Number.POSITIVE_INFINITY;
 		this.dirtyEnd = -1;
-		return lines;
+		return this.lines;
 	}
 
 	/**

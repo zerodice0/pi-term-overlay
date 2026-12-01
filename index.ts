@@ -123,8 +123,12 @@ export default function (pi: ExtensionAPI) {
 	const startPolling = (m: Managed) => {
 		stopPolling();
 		if (m.kind !== "hunk") return;
-		// Keep a snapshot so comments survive if hunk is quit by accident.
-		pollTimer = setInterval(() => void refreshSnapshot(m), 3000);
+		// Keep a snapshot so comments survive if hunk is quit by accident. Only keys
+		// typed into Hunk can add a user note, so poll only after new input; an idle
+		// overlay costs no `hunk session comment list` runs.
+		pollTimer = setInterval(() => {
+			if (m.inputAt !== undefined && m.inputAt >= (m.snapshotAt ?? 0)) void refreshSnapshot(m);
+		}, 3000);
 	};
 	const stopPolling = () => {
 		if (pollTimer) clearInterval(pollTimer);
