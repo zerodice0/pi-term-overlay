@@ -8,12 +8,13 @@ pi extension that hosts `hunk`, `lazygit` and `nvim` in a pi overlay through a P
 - `term-session.ts`: `zigpty` PTY + `@xterm/headless` emulator. Answers OSC 4/10/11 and CSI 14t/18t queries; renders cells to ANSI lines. `renderLines()` rebuilds only rows xterm reports through the private `_core._inputHandler.onRequestRefreshRows` (plus scroll, buffer switch, resize, reset and cursor rows), caches styles by the cell's packed `fg`/`bg` words and emits only the SGR attributes that change. While the app has a synchronized update (DECSET 2026) open, no render is signalled and `renderLines()` returns the last complete frame (timeout 150 ms); without this pi shows half-drawn Hunk frames, worst on macOS where PTY reads are small.
 - `overlay.ts`: overlay component, border, detach key (`Ctrl+\`, `PI_TERM_OVERLAY_DETACH_KEY`). Returns the previous frame array when no row changed and skips width checks for ASCII-only rows.
 - `input.ts`: translates Kitty CSI-u / modifyOtherKeys input from pi to legacy sequences; honours DECCKM and bracketed paste.
+- `updates.ts` (+ `updates.test.ts`): shared notice "updated on disk, /reload to use" when the checkout's commit differs from the loaded one. Copied unchanged from pi-team (shared key `pi.extension-updates.v1`, widget `extension-updates`); do not edit it here, report changes to the pi-team session so every pi-* copy stays identical.
 - `hunk.ts`: `hunk session` CLI helpers, `hunkArgs` (puts flags before `--`), agent-context sidecar and `comment apply` helpers, and the feedback prompt.
 
 ## Rules
 
 - Never add `@earendil-works/*` to `dependencies` or let them be installed into `node_modules`; pi supplies them. They are optional peers.
-- Validate with `npm run check` (temporarily links pi's packages for `tsc`). After touching rendering in `term-session.ts`, also run `npm run verify:render`: cached rows must equal a from-scratch render and paint the same cells as xterm's buffer, for random escape sequences and for hunk/nvim/lazygit.
+- Validate with `npm run check` (temporarily links pi's packages for `tsc`). After touching rendering in `term-session.ts`, also run `npm run verify:render`: cached rows must equal a from-scratch render and paint the same cells as xterm's buffer, for random escape sequences and for hunk/nvim/lazygit. `npm test` runs the `updates.ts` tests.
 - Rendering cost lands on pi's single thread: every frame pi re-composites every overlay line (`compositeOverlays`, `visibleWidth`), so shorter lines and unchanged arrays matter more than micro-optimising the emulator. pi caps frames at 60 fps (`MIN_RENDER_INTERVAL_MS = 16`); do not add another throttle.
 - For end-to-end checks, drive a real `pi` inside a PTY + `@xterm/headless` harness (spawn pi, type `/hunk`, dump the screen). The Hunk loop triggers a real model turn.
 - `typebox` is supplied by pi like `@earendil-works/*`: optional peer, linked only by `npm run check`.

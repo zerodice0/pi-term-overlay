@@ -28,6 +28,7 @@ import {
 } from "./hunk.ts";
 import { OVERLAY_MARGIN_X, OVERLAY_MARGIN_Y, TermOverlay } from "./overlay.ts";
 import { TermSession } from "./term-session.ts";
+import { watchUpdates } from "./updates.ts";
 
 type Kind = "hunk" | "lazygit" | "nvim";
 
@@ -60,6 +61,7 @@ const HUNK_QUIT_KEYS = new Set(["q", "\x03"]);
 const QUIT_GATE_MS = 2000;
 
 export default function (pi: ExtensionAPI) {
+	watchUpdates(pi, "pi-term-overlay");
 	const managed = new Map<Kind, Managed>();
 	let active: { kind: Kind; close: () => void } | undefined;
 	let lastCtx: ExtensionContext | undefined;

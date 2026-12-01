@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.3] - 2026-12-01
+
+- A line above the editor says when the extension's git checkout is newer than the code the session loaded: `updated on disk, /reload to use: pi-term-overlay a→b`. pi reads extensions only at start and on `/reload` (not on `/new` or `/resume`), so a long-running session could keep old code for days. `updates.ts` is shared unchanged with the other pi-* extensions; all of them draw one line together.
+
 ## [0.2.2] - 2026-11-30
 
 - The overlay honours synchronized updates (DECSET 2026). Hunk and lazygit wrap each frame in one, and the PTY delivers it in several reads; the overlay used to show the half-drawn frame in between, so parts of the screen seemed to update separately. It now keeps the last complete frame until the update ends (at most 150 ms).

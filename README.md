@@ -20,6 +20,9 @@ Requirements on `PATH`:
 
 Linux and macOS (anything `zigpty` ships native PTY bindings for). TUI mode only.
 
+pi reads the extension once per process. When the git checkout moves past the loaded commit (for example after `pi update`), a line above the editor says so until `/reload`:
+`updated on disk, /reload to use: pi-term-overlay 051cc92→c63c6da`.
+
 ## Commands
 
 | Command | Action |
@@ -75,6 +78,7 @@ git clone https://github.com/zerodice0/pi-term-overlay
 cd pi-term-overlay && npm install
 pi install ./            # load the local checkout
 npm run check            # type-check against the installed pi
+npm test                 # updates.ts unit tests
 ```
 
 ## License
