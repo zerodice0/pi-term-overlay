@@ -20,6 +20,7 @@ pi extension that hosts `hunk`, `lazygit` and `nvim` in a pi overlay through a P
 - `typebox` is supplied by pi like `@earendil-works/*`: optional peer, linked only by `npm run check`.
 - Hunk facts (0.25): `session reload` refuses an `--agent-context` path outside the session's repo root, so notes for a running session go through `comment apply`; live comments survive reloads, sidecar notes vanish when a reload drops the sidecar; user notes come from the TUI `c` key and `Ctrl+S`; `comment list --type all --json` returns `noteId`, `parentId`, `source`; replies use `--reply-to`; agent notes need `--agent-notes` to be visible; `navigate --comment` works only for non-`user:` ids.
 - Bump `version` in `package.json` and add a `CHANGELOG.md` entry for each release, then tag `vX.Y.Z` and create a GitHub release.
+- Deploy: other devices (winmini, macbook-pro, s-mac-studio, winmax2) install `git:github.com/zerodice0/pi-term-overlay` like the other pi-* packages; after pushing `main`, run `pi update --extensions` on each (macOS login shells are fish: `ssh <host> 'bash -s' <<'EOF'` with fnm node and `/opt/homebrew/bin` on PATH). Confirm with `get_commands` over `pi --mode rpc` that `/hunk` loads from `~/.pi/agent/git/...`; offline hosts are reported as not updated. rogallyx loads this checkout directly.
 
 ## Known gaps
 
