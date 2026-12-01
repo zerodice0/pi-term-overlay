@@ -34,6 +34,8 @@ pi reads the extension once per process. When the git checkout moves past the lo
 
 - `Ctrl+\` hides the overlay; the process keeps running (the footer shows `⧉ hunk · nvim`).
   Override with `PI_TERM_OVERLAY_DETACH_KEY` (a pi key id such as `ctrl+]`).
+- The app's output asks pi for at most 20 frames per second (`PI_TERM_OVERLAY_MAX_FPS`), and fewer when pi's frames are slow: the gap between frames stays at least 1.5 times what a frame costs, so bursts leave pi a third of its time idle. The first change after a pause is drawn at once.
+- While an overlay is open, pi's working loader (hidden under it) is turned off so its animation does not redraw the screen; it returns when the overlay is hidden.
 - Quitting the app itself (`q` in hunk/lazygit, `:q` in nvim) ends the process.
 - Processes end when pi quits or the session is switched or reloaded.
 

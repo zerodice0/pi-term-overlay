@@ -1,10 +1,81 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, Focusable, KeyId, TUI, TuiMouseEvent, TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { isKeyRelease, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { performance } from "node:perf_hooks";
 import { translateInput } from "./input.ts";
 import type { TermSession } from "./term-session.ts";
 
 export const DETACH_KEY = (process.env.PI_TERM_OVERLAY_DETACH_KEY || "ctrl+\\") as KeyId;
+
+/**
+ * Most frames per second the app's output may ask pi for. A terminal app
+ * reads fine at 20; pi re-composites its whole screen on every frame.
+ */
+const MAX_FPS = Math.max(1, Number(process.env.PI_TERM_OVERLAY_MAX_FPS) || 20);
+const MIN_FRAME_GAP_MS = 1000 / MAX_FPS;
+/** Gap between paced frames, in multiples of a frame's cost: pi stays at least 1 - 1/1.5 idle. */
+const FRAME_COST_FACTOR = 1.5;
+/** Longest gap the adaptive pacing may impose on a slow machine. */
+const MAX_FRAME_GAP_MS = 250;
+
+/**
+ * Paces the frames the app's output requests. The first change after a quiet
+ * spell is drawn at once, so a key's answer is not delayed; changes that
+ * follow within the gap are merged into one trailing frame. The gap is at
+ * least 1/MAX_FPS and at least 1.5 times what a pi frame has been costing (busy
+ * event-loop time per frame), so output bursts leave pi a third of its time idle.
+ */
+class FramePacer {
+	private lastAt = Number.NEGATIVE_INFINITY;
+	private timer: ReturnType<typeof setTimeout> | undefined;
+	private cost = 0;
+	private frames = 0;
+	private windowStart = performance.now();
+	private elu = performance.eventLoopUtilization();
+
+	constructor(
+		private readonly draw: () => void,
+		private readonly stale: () => boolean,
+	) {}
+
+	/** Called from render(): one pi frame happened. */
+	frame(): void {
+		this.frames++;
+		const now = performance.now();
+		if (now - this.windowStart < 500) return;
+		// A few frames in a long window would charge idle-time work to them; skip those windows.
+		if (this.frames >= 3) this.cost = performance.eventLoopUtilization(this.elu).active / this.frames;
+		this.elu = performance.eventLoopUtilization();
+		this.windowStart = now;
+		this.frames = 0;
+	}
+
+	get gap(): number {
+		return Math.min(MAX_FRAME_GAP_MS, Math.max(MIN_FRAME_GAP_MS, this.cost * FRAME_COST_FACTOR));
+	}
+
+	request(): void {
+		if (this.timer) return;
+		const wait = this.lastAt + this.gap - performance.now();
+		if (wait <= 0) {
+			this.lastAt = performance.now();
+			this.draw();
+			return;
+		}
+		this.timer = setTimeout(() => {
+			this.timer = undefined;
+			// pi may have drawn the latest screen meanwhile for its own reasons.
+			if (!this.stale()) return;
+			this.lastAt = performance.now();
+			this.draw();
+		}, wait);
+	}
+
+	dispose(): void {
+		if (this.timer) clearTimeout(this.timer);
+		this.timer = undefined;
+	}
+}
 
 /** Vertical space (rows) the overlay leaves free above and below. */
 export const OVERLAY_MARGIN_Y = 1;
@@ -25,6 +96,7 @@ export class TermOverlay implements Component, Focusable {
 	private frameKey = "";
 	private frame: string[] = [];
 	private rowSources: readonly string[] = [];
+	private readonly pacer: FramePacer;
 
 	constructor(
 		private readonly tui: TUI,
@@ -34,7 +106,11 @@ export class TermOverlay implements Component, Focusable {
 		private readonly onDetach: () => void,
 		private readonly gate?: InputGate,
 	) {
-		this.unsubscribe = session.onRender(() => this.tui.requestRender());
+		this.pacer = new FramePacer(
+			() => this.tui.requestRender(),
+			() => this.session.renderLines() !== this.rowSources,
+		);
+		this.unsubscribe = session.onRender(() => this.pacer.request());
 		this.removeInputListener = tui.addInputListener((data) => this.takeKey(data));
 	}
 
@@ -56,6 +132,7 @@ export class TermOverlay implements Component, Focusable {
 	}
 
 	render(width: number): string[] {
+		this.pacer.frame();
 		const th = this.theme;
 		const innerW = Math.max(20, width - 2);
 		const totalH = Math.max(8, this.tui.terminal.rows - OVERLAY_MARGIN_Y * 2);
@@ -154,5 +231,6 @@ export class TermOverlay implements Component, Focusable {
 		this.unsubscribe = undefined;
 		this.removeInputListener?.();
 		this.removeInputListener = undefined;
+		this.pacer.dispose();
 	}
 }

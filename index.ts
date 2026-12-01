@@ -202,6 +202,9 @@ export default function (pi: ExtensionAPI) {
 		const title = [m.kind, ...m.args].join(" ");
 		active = { kind: m.kind, close: () => closeFn?.() };
 		startPolling(m);
+		// The working loader sits under the overlay, yet its animation makes pi
+		// re-composite the whole screen several times a second while the agent works.
+		ctx.ui.setWorkingVisible(false);
 		const promise = ctx.ui.custom<void>(
 			(tui, theme, _kb, done) => {
 				closeFn = () => done(undefined);
@@ -225,6 +228,7 @@ export default function (pi: ExtensionAPI) {
 			overlay?.dispose();
 			active = undefined;
 			stopPolling();
+			ctx.ui.setWorkingVisible(true);
 			updateStatus();
 		}
 		if (m.kind === "hunk" && !m.session.exited) await collectHunkFeedback(m);

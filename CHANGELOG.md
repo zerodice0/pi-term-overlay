@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.5] - 2026-12-01
+
+- Frames requested by the app's output are paced: at most 20 per second (`PI_TERM_OVERLAY_MAX_FPS`), and on a slow machine at least 1.5 times a frame's cost apart, so output bursts leave pi a third of its time idle. The first change after a pause is still drawn at once. Holding j in Hunk: 122 to 81 frames; wheel scrolling: 58 to 31. With a 40 ms frame cost: holding j 56% to 43% pi CPU, wheel 52% to 34%, j/k every 150 ms unchanged (40/40 keys shown before the next one), j/k every 80 ms 51% to 43% CPU with 24 instead of 34 of 40 keys shown before the next one.
+- pi's working loader is turned off while an overlay is open. It sits under the overlay, but its animation made pi redraw about 12 times a second while the agent worked; with a 40 ms frame cost and the agent working, pi's CPU falls from 95% to 9%. It returns when the overlay is hidden.
+
 ## [0.2.4] - 2026-12-01
 
 Fewer pi frames while an overlay is open, for slow machines:
